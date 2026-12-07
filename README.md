@@ -2,7 +2,12 @@
 
 Dự án kết hợp bộ giải C++/CUDA của `nmd-coder/pathfinding_gpu` với FastAPI và bản đồ Leaflet. Người dùng chọn hai điểm trên bản đồ, xem tuyến ô tô ngắn nhất, chỉ dẫn từng chặng và thời gian CPU/GPU. Backend chạy trên Google Colab. Giao diện chạy trên máy cá nhân.
 
-**[Mở notebook trên Colab](https://colab.research.google.com/github/cqhvn22/gpu_path_finding/blob/main/Pathfinding_GPU_Colab.ipynb)** · [Kiểm thử module](#kiểm-thử-module-cuda) · [Benchmark HPC](#benchmark-hpc-cho-bảng-34)
+## Dùng thử
+
+- **[Demo bản đồ trên Vercel](https://gpupathfinding-frontend.vercel.app/)** — chọn điểm đi, điểm đến và xem tuyến đường.
+- **[Demo backend trên Google Colab](https://colab.research.google.com/drive/1cYGZglaFCwBbWsTXAPGl7OVWl8f2AdRN?usp=sharing)** — chạy bộ giải CUDA, khởi động FastAPI và lấy URL cùng token ở mục **7**. Dán hai giá trị vào **Kết nối API** trên bản đồ Vercel.
+
+[Mở notebook từ GitHub](https://colab.research.google.com/github/cqhvn22/gpu_path_finding/blob/main/Pathfinding_GPU_Colab.ipynb) · [Kiểm thử module](#kiểm-thử-module-cuda) · [Benchmark HPC](#benchmark-hpc-cho-bảng-34)
 
 ## Ảnh minh họa
 
@@ -116,6 +121,21 @@ npx.cmd --yes http-server frontend -a 127.0.0.1 -p 8080 -c-1
 - `found` cho biết có tuyến hay không. `cost` là tổng chi phí theo mét. `geometry` chứa các tọa độ theo thứ tự đi và `steps` chứa các chặng với chỉ số đầu/cuối trên `geometry`. `duration_s` là ETA tính bằng giây.
 - `cpu_ms`, `gpu_ms` và `speedup` là số liệu tính toán. Giao diện đo thời gian HTTP riêng từ lúc gửi request đến khi đọc xong phản hồi.
 - `401` báo token sai hoặc thiếu. `422` báo đầu vào không hợp lệ hoặc điểm quá xa mạng đường. `503` báo bộ giải bận hoặc chưa sẵn sàng. CORS mặc định cho `localhost:8080` và `127.0.0.1:8080`.
+
+### Kết nối từ Vercel
+
+FastAPI cần cho phép origin `https://gpupathfinding-frontend.vercel.app`. Trong notebook có biến `FRONTEND_ORIGIN` ở mục **6**, đặt biến đó thành domain Vercel rồi chạy cell. Bạn cũng có thể khai báo `PF_ORIGINS` trước mục **6** bằng cell sau.
+
+```python
+import os
+
+os.environ["PF_ORIGINS"] = (
+    "http://localhost:8080,http://127.0.0.1:8080,"
+    "https://gpupathfinding-frontend.vercel.app"
+)
+```
+
+Nếu nút **Kiểm tra kết nối** báo `Failed to fetch`, mở `<API URL>/health` trong một tab riêng. Nếu Cloudflare báo lỗi **1033**, chạy lại mục **7** để tạo tunnel và dán URL mới vào bản đồ. Nếu `/health` đã trả JSON, chạy mục **8** để kiểm tra quyền gọi từ tên miền frontend.
 
 ## Kiểm thử module CUDA
 
