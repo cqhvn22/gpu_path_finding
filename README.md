@@ -63,7 +63,7 @@ Chọn **Runtime → Change runtime type → T4 GPU** rồi chạy các mục ph
 
 - **Dùng toàn bộ Việt Nam.** Giữ `BOUNDS = None` tại mục 4.2. Số nút và cạnh phụ thuộc vào phiên bản PBF và được in sau khi dựng đồ thị.
 - **Thử nhanh với Hà Nội.** Đặt `BOUNDS = (20.85, 105.65, 21.16, 105.98)` theo thứ tự nam, tây, bắc, đông. Bộ lọc giới hạn đồ thị khi đọc tệp PBF Việt Nam.
-- **Dùng lại PBF.** Bật `USE_DRIVE = True` tại mục 4.1. Notebook dùng thư mục `MyDrive/Pathfinding_GPU/data` và chép PBF về ổ của phiên Colab khi cần. CSR và chỉ mục được dựng trong `/content/pathfinding_hpc`.
+- **Lưu và dùng lại PBF.** Mục 4.1 mặc định bật `USE_DRIVE = True` và lưu tệp vào `MyDrive/Pathfinding_GPU/data/vietnam-latest.osm.pbf`. Nếu Drive đã có bản lưu, phiên Colab mới chép tệp đó về ổ cục bộ. Nếu phiên hiện tại đã có PBF, notebook dùng tệp đang có và lưu lên Drive khi thiếu bản sao. Notebook chỉ tải từ Geofabrik khi cả hai nơi đều thiếu PBF. Có thể đặt `USE_DRIVE = False` để dùng bộ nhớ của phiên Colab. CSR và chỉ mục được dựng trong `/content/pathfinding_hpc`.
 - **Chạy mã chỉnh sửa local.** Nén thư mục dự án thành ZIP, bật `USE_PROJECT_ZIP = True` tại mục 2.1 rồi chọn tệp ZIP. Gói cần có cả `backend/` và `cuda/`.
 
 Đồ thị dùng các đường phù hợp với mô hình ô tô, giữ chiều đường một chiều và lấy chiều dài từng cạnh theo mét, làm tròn lên. Tuyến được tối ưu theo quãng đường. ETA dùng giới hạn tốc độ OSM hoặc tốc độ mặc định theo loại đường. Mô hình hiện chưa xử lý biển cấm rẽ, phà và giao thông thời gian thực. [PBF từ Geofabrik](https://download.geofabrik.de/asia/vietnam.html) · [Thẻ giới hạn tốc độ OSM](https://wiki.openstreetmap.org/wiki/Key:maxspeed)
