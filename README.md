@@ -29,9 +29,9 @@ pathfinding-vietnam/
 
 ## Chạy trên Google Colab
 
-1. Tải [Pathfinding_GPU_Colab.ipynb](Pathfinding_GPU_Colab.ipynb) lên Colab và chọn **T4 GPU**. Notebook đã đóng gói sẵn các file tích hợp và danh sách thư viện.
-2. Chạy mục **2.1** để giải nén backend vào máy ảo Colab. Chạy mục **2.2** để cài các thư viện Python.
-3. Chạy mục **2.3** để clone mã CUDA từ `nmd-coder/pathfinding_gpu`, rồi chạy mục **3** để biên dịch.
+1. Tải [Pathfinding_GPU_Colab.ipynb](Pathfinding_GPU_Colab.ipynb) lên Colab và chọn **T4 GPU**.
+2. Chạy mục **2.1** để clone backend từ `cqhvn22/gpu_path_finding`. Chạy mục **2.2** để cài thư viện Python từ `backend/requirements.txt`.
+3. Chạy mục **2.3** để clone mã CUDA từ `nmd-coder/pathfinding_gpu`, rồi chạy mục **3** để biên dịch. Từng cell clone ghi rõ URL và commit sử dụng.
 4. Mục **4.1** tải tệp PBF. Đặt `USE_DRIVE = True` để dùng bản lưu ở `MyDrive/Pathfinding_GPU/data`. Mục **4.2** dựng đồ thị toàn quốc theo mặc định. Có thể đặt `BOUNDS = (20.85, 105.65, 21.16, 105.98)` để thử với Hà Nội.
 5. Chạy mục **5–6** để kiểm chứng và mở API. Khi môi trường cho phép tunnel, bật `ENABLE_PUBLIC_API` ở mục **7** để lấy URL và token. Mục **8** kiểm thử kết nối. Khi dùng xong, chạy mục **11**. [Quy định runtime Colab](https://research.google.com/colaboratory/faq.html)
 
