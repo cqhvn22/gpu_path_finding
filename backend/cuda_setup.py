@@ -1,9 +1,8 @@
-"""Check out the pinned CUDA engine and compile the integration executable."""
+"""Build the API adapter and CLI from the bundled CUDA sources."""
 
 import subprocess
 from pathlib import Path
 
-CUDA_REPOSITORY = "https://github.com/nmd-coder/pathfinding_gpu"
 CUDA_REVISION = "e116115c9a898d1fa8718eebab91a85f354550d1"
 CUDA_SOURCES = (
     "src/graph.cpp",
@@ -15,29 +14,21 @@ CUDA_SOURCES = (
 )
 
 
-def clone_upstream(directory: Path) -> Path:
-    directory = directory.resolve()
-    if not (directory / ".git").exists():
-        subprocess.run(
-            ["git", "clone", "--no-checkout", CUDA_REPOSITORY, str(directory)],
-            check=True,
-        )
-
-    subprocess.run(
-        ["git", "checkout", "--detach", CUDA_REVISION],
-        cwd=directory,
-        check=True,
-    )
-    return directory
-
-
 def compile_engine(upstream: Path, output: Path, architecture: str) -> Path:
+    adapter = Path(__file__).with_name("engine.cpp").resolve()
+    return _compile_cuda(upstream, output, architecture, (str(adapter),))
+
+
+def compile_cli(upstream: Path, output: Path, architecture: str) -> Path:
+    return _compile_cuda(upstream, output, architecture, ("src/main.cpp", "src/report.cpp"))
+
+
+def _compile_cuda(upstream: Path, output: Path, architecture: str, entry_sources: tuple[str, ...]) -> Path:
     if not architecture.isdecimal():
         raise ValueError(f"Invalid CUDA architecture: {architecture}")
 
     output = output.resolve()
     candidate = output.with_suffix(".new")
-    adapter = Path(__file__).with_name("engine.cpp").resolve()
     command = [
         "nvcc",
         "-std=c++17",
@@ -48,7 +39,7 @@ def compile_engine(upstream: Path, output: Path, architecture: str) -> Path:
         "-Isrc",
         "-Xcompiler",
         "-O3,-fopenmp",
-        str(adapter),
+        *entry_sources,
         *CUDA_SOURCES,
         "-o",
         str(candidate),
