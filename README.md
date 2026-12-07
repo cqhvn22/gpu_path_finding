@@ -2,6 +2,16 @@
 
 Bản đồ chạy trên máy cá nhân. FastAPI và bộ giải C++/CUDA chạy trên Google Colab. Giao diện hỗ trợ chọn hai điểm, xem hướng rẽ, tên đường, ETA, mô phỏng xe và so sánh thời gian CPU/GPU.
 
+## Ảnh minh họa
+
+**Tìm đường trên bản đồ Hà Nội** · Tuyến 44,079 km được tính bằng A* điểm–điểm với Delta-Stepping trên GPU. Giao diện hiển thị riêng thời gian CPU, GPU và HTTP.
+
+![Giao diện tìm đường GPU trên bản đồ Hà Nội, kèm kết quả CPU và GPU](docs/images/giao-dien-tim-duong.png)
+
+**Chỉ đường từng chặng** · Cùng tuyến đường với 56 chặng, kèm hướng rẽ, tên đường và quãng đường của từng chặng.
+
+![Bảng chỉ đường từng chặng bên cạnh bản đồ tuyến đường Hà Nội](docs/images/chi-duong-tung-chang.png)
+
 ## Cấu trúc
 
 ```text
@@ -20,6 +30,7 @@ pathfinding-vietnam/
 │   ├── index.html
 │   ├── osm.css
 │   └── routing.js
+├── docs/images/             Ảnh minh họa giao diện
 ├── .gitignore
 ├── LICENSE
 └── README.md
