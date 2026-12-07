@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tìm đường GPU · Việt Nam</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="osm.css?v=2">
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script defer src="routing.js?v=4"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div>
+      <h1>Tìm đường GPU · Việt Nam</h1>
+      <p>OpenStreetMap Vietnam · Geofabrik</p>
+    </div>
+    <button id="reset-view" type="button">Toàn Việt Nam</button>
+  </header>
+  <main>
+    <aside aria-label="Điều khiển tìm đường">
+      <details id="connection">
+        <summary>Kết nối API</summary>
+        <label>API URL <input id="api-url" type="url" placeholder="https://…trycloudflare.com"></label>
+        <label>API token <input id="api-token" type="password" autocomplete="off"></label>
+        <button id="check-api" type="button">Kiểm tra kết nối</button>
+        <p id="api-status" role="status"></p>
+      </details>
+      <form id="routing-form">
+        <div class="endpoints">
+          <label><span><i class="dot source"></i> Điểm đi</span><input name="source" required placeholder="Vĩ độ, kinh độ"></label>
+          <button type="button" data-pick="source" aria-pressed="false">Chọn trên bản đồ</button>
+          <label><span><i class="dot target"></i> Điểm đến</span><input name="target" required placeholder="Vĩ độ, kinh độ"></label>
+          <button type="button" data-pick="target" aria-pressed="false">Chọn trên bản đồ</button>
+        </div>
+        <div class="choices">
+          <label>Bài toán <select name="mode"><option value="astar">A* điểm–điểm</option><option value="sssp">Dijkstra (SSSP)</option></select></label>
+          <label>Thuật toán GPU <select name="algorithm"><option value="delta">Delta-Stepping</option><option value="frontier">Frontier</option><option value="naive">Naive</option></select></label>
+        </div>
+        <button class="primary" type="submit">Tìm đường</button>
+        <p id="route-status" role="status">Bấm vào bản đồ để đặt điểm đi và điểm đến.</p>
+      </form>
+      <section id="route-result" hidden aria-label="Kết quả tìm đường">
+        <div class="route-summary"><strong id="route-distance"></strong><span id="route-edges"></span></div>
+        <p id="route-eta" class="route-eta"></p>
+        <dl class="metrics">
+          <div><dt>CPU</dt><dd id="cpu-time"></dd></div>
+          <div><dt>GPU</dt><dd id="gpu-time"></dd></div>
+          <div><dt>Speedup</dt><dd id="speedup"></dd></div>
+          <div><dt>HTTP</dt><dd id="http-time"></dd></div>
+        </dl>
+        <div class="actions">
+          <button id="route-animate" type="button" disabled>Chạy xe</button>
+          <button id="route-clear" type="button">Xóa tuyến</button>
+        </div>
+        <label class="checkbox"><input id="show-nodes" type="checkbox"> Hiện nút trên tuyến</label>
+        <details id="route-directions" class="directions" open>
+          <summary>Chỉ đường <span id="step-count"></span></summary>
+          <p id="directions-note" class="route-eta" hidden></p>
+          <ol id="route-steps"></ol>
+        </details>
+      </section>
+    </aside>
+    <section id="map-wrap" aria-label="Bản đồ Việt Nam">
+      <div id="map"></div>
+      <div class="legend" id="map-legend" hidden>
+        <span><i class="dot source"></i> Điểm đi</span>
+        <span><i class="dot target"></i> Điểm đến</span>
+        <span><i class="line"></i> Tuyến đường</span>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
