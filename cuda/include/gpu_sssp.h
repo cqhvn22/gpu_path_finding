@@ -48,6 +48,7 @@ struct GpuOptions {
     // Số kernel nới lỏng phát liên tiếp giữa 2 lần đồng bộ Host-Device (Frontier / Delta).
     // 1 = đồng bộ sau mỗi vòng (cách truyền thống). >1: kernel tự đọc kích thước biên trên GPU.
     u32 syncEvery = 8;
+    bool adaptiveGrid = true; // grid-stride launch sized from last observed frontier; false = original fixed grid
     Compaction compaction = Compaction::WarpAtomic;   // chỉ áp dụng cho Frontier
 };
 
@@ -66,6 +67,9 @@ struct GpuStats {
 
 struct GpuRunResult {
     double ms = 0.0;            // thời gian GPU (cudaEvent), gồm khởi tạo + vòng lặp + đồng bộ host
+    double computeMs = 0.0;      // host wall clock: setup + initialization + relaxation, no result readback
+    double prepMs = 0.0;         // light/heavy setup (included in computeMs)
+    double totalMs = 0.0;        // host wall clock including result readback and A* path reconstruction
     GpuStats stats;
     std::vector<u32> dist;      // SSSP: toàn bộ mảng; A*: rỗng
     std::vector<u32> parent;

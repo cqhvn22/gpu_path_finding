@@ -45,7 +45,7 @@ void launchRelaxT(const RelaxCtx& c, AtomicMode am, Mapping mp, int bs, cudaStre
 }
 
 template <bool ASTAR>
-void launchNaiveT(const RelaxCtx& c, u8* aIn, u8* aOut, u32* changed, AtomicMode am, int bs, cudaStream_t s) {
+void launchNaiveT(const RelaxCtx& c, const u32* aIn, u32* aOut, u32* changed, AtomicMode am, int bs, cudaStream_t s) {
     const u32 grid = divUp(c.g.n, (u32)bs);
     switch (am) {
         case AtomicMode::CasRBA:
@@ -70,7 +70,7 @@ struct GpuSolver::Impl {
 
     u64* d_state = nullptr;       // [K*n] (dist<<32 | parent)
     u32* d_h = nullptr;           // [n] heuristic
-    u8* d_act[2] = {nullptr, nullptr};          // cờ active (Kernel 1)
+    u32* d_act[2] = {nullptr, nullptr};          // cờ active (Kernel 1)
     u32* d_q[2] = {nullptr, nullptr};           // F_curr / F_next  [K*n]
     u32* d_qMask[2] = {nullptr, nullptr};       // bitmask của F_curr / F_next
     u32* d_far[2] = {nullptr, nullptr};         // far pile (Delta-Stepping) [n]
@@ -105,7 +105,7 @@ struct GpuSolver::Impl {
     }
 
     Impl(const CSRGraph& graph, u32 maxBatch) : g(graph), n(graph.n), m(graph.m), K(std::max<u32>(1, maxBatch)) {
-        if ((u64)K * n >= 0xFFFFFFFFull) throw std::runtime_error("maxBatch * n must be < 2^32");
+        if ((u64)K * n > 0x7FFFFFFFull) throw std::runtime_error("maxBatch * n must fit signed CUB scan count");
         CUDA_CHECK(cudaSetDevice(0));
         CUDA_CHECK(cudaDeviceGetAttribute(&smCount, cudaDevAttrMultiProcessorCount, 0));
         CUDA_CHECK(cudaDeviceGetAttribute(&maxThreadsPerSM, cudaDevAttrMaxThreadsPerMultiProcessor, 0));
@@ -113,7 +113,7 @@ struct GpuSolver::Impl {
         const size_t Kn = (size_t)K * n;
         size_t need = (size_t)(n + 1) * 4 + (size_t)m * 8 + (size_t)n * 4      // CSR + lightEnd
                     + (g.hasCoords() ? (size_t)n * 16 : 0)                       // tọa độ
-                    + Kn * 8 + (size_t)n * 4 + (size_t)n * 2                     // state, h, active
+                    + Kn * 8 + (size_t)n * 4 + 2 * maskWords(n) * 4            // state, h, active bitsets
                     + 2 * Kn * 4 + 2 * maskWords(Kn) * 4                          // F_curr/F_next + mask
                     + 3 * Kn * 4 + 2 * maskWords(Kn) * 4                         // far x2, R + mask
                     + 2 * Kn * 4;                                                // cờ + offset Prefix Sum
@@ -162,8 +162,8 @@ struct GpuSolver::Impl {
         // ---- Bộ đệm làm việc ----
         d_state = dalloc<u64>(Kn);
         d_h = dalloc<u32>(n);
-        d_act[0] = dalloc<u8>(n);
-        d_act[1] = dalloc<u8>(n);
+        d_act[0] = dalloc<u32>(maskWords(n));
+        d_act[1] = dalloc<u32>(maskWords(n));
         for (int i = 0; i < 2; ++i) {
             d_q[i] = dalloc<u32>(Kn);
             d_qMask[i] = dalloc<u32>(maskWords(Kn));
@@ -176,7 +176,7 @@ struct GpuSolver::Impl {
         d_flags = dalloc<u32>(Kn);
         d_offsets = dalloc<u32>(Kn);
         CUDA_CHECK(cudaMemset(d_flags, 0, Kn * sizeof(u32)));
-        cub::DeviceScan::ExclusiveSum(nullptr, scanTempBytes, d_flags, d_offsets, (int)Kn);
+        CUDA_CHECK(cub::DeviceScan::ExclusiveSum(nullptr, scanTempBytes, d_flags, d_offsets, (int)Kn));
         d_scanTemp = dalloc<char>(std::max<size_t>(scanTempBytes, 16));
         d_ctr = dalloc<u32>(C_COUNT);
         d_minKey = dalloc<unsigned long long>(1);
@@ -202,7 +202,7 @@ struct GpuSolver::Impl {
     u32 autoDelta() const {
         // Davidson et al. (IPDPS 2014): Delta ~ warpSize * avg_w / avg_deg
         double d = 32.0 * g.avgW / std::max(1.0, g.avgDeg);
-        return (u32)std::max<long long>(1, std::llround(d));
+        return (u32)std::clamp<long long>(std::llround(d), 1, INF_DIST - 1ull);
     }
 
     void ensureLightEnd(u32 delta) {
@@ -222,6 +222,11 @@ struct GpuSolver::Impl {
     u32 persistentGrid(int bs, size_t maxItems) const {
         u32 g = (u32)std::max(1, smCount * std::max(1, maxThreadsPerSM / bs) * 2);
         return std::max(1u, std::min<u32>(g, divUp(std::max<size_t>(maxItems, 1), (u32)bs)));
+    }
+    u32 adaptiveGrid(u32 observed, u32 maxGrid, const GpuOptions& o) const {
+        if (!o.adaptiveGrid) return maxGrid;
+        // Headroom for growth within a batch. Grid-stride loop covers any larger frontier.
+        return std::min(maxGrid, std::max(1u, divUp((size_t)observed * 2, (u32)o.blockSize)));
     }
     void zeroCounter(u32 i) { CUDA_CHECK(cudaMemsetAsync(d_ctr + i, 0, sizeof(u32), s)); }
 
@@ -255,14 +260,16 @@ struct GpuSolver::Impl {
     // Kernel 1: Naive Parallel Relaxation (đồng bộ hóa mảng khoảng cách)
     // ------------------------------------------------------------------------
     void runNaive(bool astar, u32 dst, const GpuOptions& o, GpuStats& st) {
-        CUDA_CHECK(cudaMemsetAsync(d_act[0], 0, n, s));
-        CUDA_CHECK(cudaMemsetAsync(d_act[1], 0, n, s));
+        CUDA_CHECK(cudaMemsetAsync(d_act[0], 0, maskWords(n) * sizeof(u32), s));
+        CUDA_CHECK(cudaMemsetAsync(d_act[1], 0, maskWords(n) * sizeof(u32), s));
         seedKernel<<<1, 32, 0, s>>>(d_state, d_srcs, 1, n, DevQueue{nullptr, nullptr, nullptr}, d_act[0]);
         CUDA_CHECK_LAUNCH();
         RelaxCtx c = makeCtx(astar, dst);
         int cur = 0;
         while (true) {
-            zeroCounter(C_CHANGED);                                   // d_changed = 0
+            zeroCounter(C_CHANGED);
+            // Input bitset is read-only during a round; clear output before reuse.
+            CUDA_CHECK(cudaMemsetAsync(d_act[cur ^ 1], 0, maskWords(n) * sizeof(u32), s));
             if (astar) launchNaiveT<true>(c, d_act[cur], d_act[cur ^ 1], d_ctr + C_CHANGED, o.atomic, o.blockSize, s);
             else       launchNaiveT<false>(c, d_act[cur], d_act[cur ^ 1], d_ctr + C_CHANGED, o.atomic, o.blockSize, s);
             launches++;
@@ -307,7 +314,7 @@ struct GpuSolver::Impl {
             c.inMask = nullptr;
             c.inCount = d_ctr + C_NEAR0 + inIdx;
             c.nextFlags = d_flags;
-            launchRelax(SEL_ALL, astar, c, o, grid);
+            launchRelax(SEL_ALL, astar, c, o, adaptiveGrid(cnt, grid, o));
             size_t tb = scanTempBytes;
             CUDA_CHECK(cub::DeviceScan::ExclusiveSum(d_scanTemp, tb, d_flags, d_offsets, (int)N, s));
             scatterKernel<<<divUp(N, 256), 256, 0, s>>>(d_flags, d_offsets, (u32)N, d_q[out], d_ctr + C_NEAR0 + out);
@@ -336,7 +343,7 @@ struct GpuSolver::Impl {
                     zeroCounter(C_NEAR0 + out);
                     RelaxCtx c = makeIter(in);
                     c.inCount = d_ctr + C_NEAR0 + in;
-                    launchRelax(SEL_ALL, astar, c, o, grid);
+                    launchRelax(SEL_ALL, astar, c, o, adaptiveGrid(cnt, grid, o));
                     in = out;
                 }
                 readCounters();
@@ -405,7 +412,7 @@ struct GpuSolver::Impl {
                             zeroCounter(C_NEAR0 + out);
                             RelaxCtx c = ctxFor(d_q[in], 0, d_qMask[in], out);
                             c.inCount = d_ctr + C_NEAR0 + in;
-                            launchRelax(SEL_LIGHT, astar, c, o, grid);
+                            launchRelax(SEL_LIGHT, astar, c, o, adaptiveGrid(nearCnt, grid, o));
                             in = out;
                         }
                     }
@@ -436,6 +443,7 @@ struct GpuSolver::Impl {
             CUDA_CHECK_LAUNCH();
             CUDA_CHECK(cudaMemcpyAsync(h_minKey, d_minKey, sizeof(unsigned long long), cudaMemcpyDeviceToHost, s));
             CUDA_CHECK(cudaStreamSynchronize(s));
+            syncs++;
             const unsigned long long minKey = *h_minKey;
             if (minKey == ~0ull) break;                         // không còn ứng viên -> xong
             const u64 newBound = (minKey / delta + 1) * (u64)delta;
@@ -465,8 +473,11 @@ struct GpuSolver::Impl {
         if (astar && dst >= n) throw std::runtime_error("target out of range");
         if (k > 1 && o.algo == GpuAlgo::NaiveRelax) o.algo = GpuAlgo::DeltaStep;   // batch: Frontier hoặc Delta
         GpuRunResult r;
+        HostTimer totalTimer; totalTimer.start();
+        HostTimer prepTimer; prepTimer.start();
         const u32 delta = o.delta ? o.delta : autoDelta();
         if (o.algo == GpuAlgo::DeltaStep) ensureLightEnd(delta);
+        r.prepMs = o.algo == GpuAlgo::DeltaStep ? prepTimer.elapsedMs() : 0.0;
         r.stats.delta = (o.algo == GpuAlgo::DeltaStep) ? delta : 0;
 
         CUDA_CHECK(cudaMemsetAsync(d_stats, 0, 5 * sizeof(unsigned long long), s));
@@ -500,6 +511,7 @@ struct GpuSolver::Impl {
         float ms = 0.f;
         CUDA_CHECK(cudaEventElapsedTime(&ms, ev0, ev1));
         r.ms = ms;
+        r.computeMs = totalTimer.elapsedMs();
 
         unsigned long long hs[5];
         CUDA_CHECK(cudaMemcpy(hs, d_stats, sizeof(hs), cudaMemcpyDeviceToHost));
@@ -530,6 +542,7 @@ struct GpuSolver::Impl {
                 stateCache.swap(st);
             }
         }
+        r.totalMs = totalTimer.elapsedMs();
         return r;
     }
     std::vector<u64> stateCache;   // batch: giữ lại để tách theo từng nguồn

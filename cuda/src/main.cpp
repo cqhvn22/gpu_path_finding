@@ -79,6 +79,7 @@ static void usage() {
         "GPU options:\n"
         "  --mapping thread|warp|hybrid   --atomic min|cas|nocheck   --delta D   --block B\n"
         "  --sync-every S     launch S relaxation kernels per host synchronization (default 8, 1 = classic)\n"
+        "  --fixed-grid       use the original fixed grid for batched launches\n"
         "  --compaction warp|scan   next-frontier construction: warp-aggregated atomics or CUB prefix sum\n"
         "Single query:\n"
         "  --algo naive|frontier|delta  --astar  --src S --dst T  --print-path\n"
@@ -137,6 +138,7 @@ static bool parseArgs(int argc, char** argv, Config& c) {
             std::string m = next();
             c.gpu.compaction = (m == "scan" || m == "prefix") ? Compaction::PrefixScan : Compaction::WarpAtomic;
         }
+        else if (a == "--fixed-grid") c.gpu.adaptiveGrid = false;
         else if (a == "--sync-every") c.gpu.syncEvery = std::max<u32>(1, (u32)parseNum(next()));
         else if (a == "--batch") c.batch = std::max<u32>(1, (u32)parseNum(next()));
         else if (a == "--threads") c.threads = (int)parseNum(next());

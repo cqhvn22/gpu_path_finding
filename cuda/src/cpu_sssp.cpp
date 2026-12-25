@@ -95,6 +95,7 @@ P2PResult cpuAStar(const CSRGraph& g, u32 src, u32 dst, bool useHeuristic) {
         }
     }
     r.dist = dist[dst];
+    r.computeMs = t.elapsedMs();
     if (r.dist != INF_DIST) r.path = reconstructPath(parent, src, dst);
     r.ms = t.elapsedMs();
     return r;

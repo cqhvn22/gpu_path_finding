@@ -15,6 +15,7 @@ struct SSSPResult {
 
 // Kết quả truy vấn điểm - điểm (A*)
 struct P2PResult {
+    double computeMs = 0.0; // excludes path reconstruction
     u32 dist = INF_DIST;
     std::vector<u32> path;     // src ... dst (rỗng nếu không có đường)
     double ms = 0.0;

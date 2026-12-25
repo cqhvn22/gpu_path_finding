@@ -20,6 +20,11 @@
 #pragma once
 #include <cuda_runtime.h>
 #include <cooperative_groups.h>
+#ifdef __CUDACC__
+#include <cuda/atomic>
+#else
+#include <atomic>  // CPU shim only
+#endif
 #include <cstdio>
 #include <cstdlib>
 
@@ -41,9 +46,18 @@ constexpr u32 NONE32 = 0xFFFFFFFFu;
 // ---------------------------------------------------------------------------
 __device__ __forceinline__ u64 packState(u32 d, u32 p) { return ((u64)d << 32) | (u64)p; }
 __device__ __forceinline__ u32 stDist(u64 s) { return (u32)(s >> 32); }
-// Đọc "volatile": luôn đọc giá trị mới nhất từ L2 (bỏ qua L1 không nhất quán giữa các SM)
-__device__ __forceinline__ u64 ldState(const u64* p) { return *((const volatile u64*)p); }
-__device__ __forceinline__ u32 ldU32(const u32* p) { return *((const volatile u32*)p); }
+// Relaxed atomic loads: state/masks may be updated by other threads in the same kernel.
+// Kernel boundaries order separate rounds; no acquire/release payload is needed.
+template <class T>
+__device__ __forceinline__ T relaxedLoad(const T* p) {
+#ifdef __CUDACC__
+    return cuda::atomic_ref<T, cuda::thread_scope_device>(*const_cast<T*>(p)).load(cuda::memory_order_relaxed);
+#else
+    return std::atomic_ref<T>(*const_cast<T*>(p)).load(std::memory_order_relaxed);
+#endif
+}
+__device__ __forceinline__ u64 ldState(const u64* p) { return relaxedLoad(p); }
+__device__ __forceinline__ u32 ldU32(const u32* p) { return relaxedLoad(p); }
 
 // ---------------------------------------------------------------------------
 // Đồ thị CSR trên thiết bị
@@ -84,8 +98,7 @@ struct RelaxCtx {
     DevQueue farQ;         // "far pile" (key >= bound) - Delta-Stepping
     DevQueue rQ;           // tập R: các đỉnh đã xử lý trong bucket (để nới cạnh nặng)
     u64 bound;             // cận trên bucket hiện tại; ~0 => mọi đỉnh vào nearQ
-    u32* nextFlags;        // != nullptr: chế độ Prefix Sum - chỉ đặt cờ flags[v] = 1 (ghi thường,
-                           //   không atomic), F_next được dựng sau bằng Exclusive Scan + scatter
+    u32* nextFlags;        // != nullptr: chế độ Prefix Sum - chỉ đặt cờ flags[v] = 1 bằng atomic, F_next được dựng sau bằng Exclusive Scan + scatter
     unsigned long long* stats;  // [5] edges, atomics, updates, pushes, số vòng có việc (hoặc nullptr)
 };
 
@@ -181,8 +194,8 @@ __device__ __forceinline__ void relaxRange(const RelaxCtx& c, u32 u, u32 du, u32
         const u32 gv = base + v;
         if (relaxAtomic<AM>(&c.state[gv], (u32)nd, u, ls)) {
             ls.updates++;
-            if (c.nextFlags) {                       // Prefix Sum: đánh dấu, ghi trùng giá trị 1 là lành tính
-                c.nextFlags[gv] = 1u; ls.pushes++;
+            if (c.nextFlags) {                       // Prefix Sum: đánh dấu, đặt cờ bằng atomic
+                atomicOr(&c.nextFlags[gv], 1u); ls.pushes++;
             } else if (key < c.bound) {              // vào F_next (bucket hiện tại)
                 if (testAndSetBit(c.nearQ.mask, gv)) { pushQueue(c.nearQ, gv); ls.pushes++; }
             } else {                                 // vào far pile (bucket sau)
@@ -210,6 +223,8 @@ __global__ void relaxFrontierKernel(RelaxCtx c) {
     // Kích thước biên: do Host truyền, hoặc đọc trực tiếp từ bộ đếm trên GPU (không cần đồng bộ Host)
     const u32 size = c.inCount ? ldU32(c.inCount) : c.inSize;
     if (c.stats && size > 0 && blockIdx.x == 0 && threadIdx.x == 0) atomicAdd(&c.stats[4], 1ull);
+
+    if ((u64)blockIdx.x * blockDim.x >= size) return; // uniform for the entire block
 
     // Vòng grid-stride: điều kiện lặp đồng nhất trong block (base giống nhau cho mọi luồng)
     for (u32 blockBase = blockIdx.x * blockDim.x; blockBase < size; blockBase += gridDim.x * blockDim.x) {
@@ -247,7 +262,7 @@ __global__ void relaxFrontierKernel(RelaxCtx c) {
         while (true) {
             if (threadIdx.x == 0) s_owner = NONE32;
             __syncthreads();
-            if (!done && end - beg >= blockDim.x) s_owner = threadIdx.x;   // tranh chấp lành tính: 1 luồng thắng
+            if (!done && end - beg >= blockDim.x) atomicMin(&s_owner, (u32)threadIdx.x); // elect one owner atomically
             __syncthreads();
             const u32 owner = s_owner;
             if (owner == NONE32) break;                                     // đồng nhất toàn block
@@ -295,11 +310,13 @@ __global__ void relaxFrontierKernel(RelaxCtx c) {
 //   Duyệt TOÀN BỘ n đỉnh mỗi vòng -> nhiều luồng nhàn rỗi (động lực cho Kernel 2).
 // ===========================================================================
 template <bool ASTAR, AtomicMode AM>
-__global__ void naiveRelaxKernel(RelaxCtx c, u8* activeIn, u8* activeOut, u32* changed) {
+__global__ void naiveRelaxKernel(RelaxCtx c, const u32* activeIn, u32* activeOut, u32* changed) {
     LocalStats ls;
     const u32 u = blockIdx.x * blockDim.x + threadIdx.x;
-    if (u < c.g.n && activeIn[u]) {
-        activeIn[u] = 0;
+    const bool activeFlag = u < c.g.n && (activeIn[u >> 5] & (1u << (u & 31u)));
+    // All lanes participate in the vote; skip the inactive warp without stats reductions.
+    if (!__ballot_sync(FULL_MASK, activeFlag)) return;
+    if (activeFlag) {
         const u32 du = stDist(ldState(&c.state[u]));
         u32 ub = INF_DIST;
         bool active = (du != INF_DIST);
@@ -319,12 +336,13 @@ __global__ void naiveRelaxKernel(RelaxCtx c, u8* activeIn, u8* activeOut, u32* c
                 }
                 if (relaxAtomic<AM>(&c.state[v], (u32)nd, u, ls)) {
                     ls.updates++;
-                    activeOut[v] = 1;
-                    if (ldU32(changed) == 0u) *changed = 1u;   // đọc trước khi ghi: tránh ghi trùng
+                    atomicOr(activeOut + (v >> 5), 1u << (v & 31u));
                 }
             }
         }
     }
+    if (__ballot_sync(FULL_MASK, ls.updates != 0) && (threadIdx.x & 31u) == 0)
+        atomicOr(changed, 1u);
     if (c.stats) flushStats(c.stats, ls);
 }
 
@@ -337,7 +355,7 @@ __global__ void initStateKernel(u64* state, size_t total) {
 }
 
 // Gieo K nguồn: state[k*n + s_k] = (0, NONE), đưa vào hàng đợi / cờ active
-__global__ void seedKernel(u64* state, const u32* srcs, u32 k, u32 n, DevQueue q, u8* active) {
+__global__ void seedKernel(u64* state, const u32* srcs, u32 k, u32 n, DevQueue q, u32* active) {
     const u32 i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < k) {
         const u32 gi = i * n + srcs[i];
@@ -346,7 +364,7 @@ __global__ void seedKernel(u64* state, const u32* srcs, u32 k, u32 n, DevQueue q
             q.data[i] = gi;
             atomicOr(q.mask + (gi >> 5), 1u << (gi & 31u));
         }
-        if (active) active[gi] = 1;
+        if (active) atomicOr(active + (gi >> 5), 1u << (gi & 31u));
     }
     if (i == 0 && q.count) *q.count = k;
 }

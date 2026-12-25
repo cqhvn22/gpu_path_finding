@@ -35,6 +35,10 @@ bool validatePath(const CSRGraph& g, const std::vector<u32>& path, u32 src, u32 
     }
     u64 sum = 0;
     for (size_t i = 0; i + 1 < path.size(); ++i) {
+        if (path[i] >= g.n || path[i + 1] >= g.n) {
+            if (err) *err = "path vertex out of range";
+            return false;
+        }
         u32 w = minArcWeight(g, path[i], path[i + 1]);
         if (w == INF_DIST) {
             snprintf(buf, sizeof(buf), "path %u->%u: arc (%u,%u) does not exist", src, dst, path[i], path[i + 1]);
@@ -56,6 +60,9 @@ VerifyReport verifySSSP(const CSRGraph& g, u32 src, const std::vector<u32>& refD
                         u32 samplePaths, u64 seed) {
     VerifyReport r;
     char buf[256];
+    if (refDist.size() != g.n || dist.size() != g.n || parent.size() != g.n || src >= g.n) {
+        r.distMismatch = 1; r.firstError = "invalid SSSP result dimensions"; return r;
+    }
     // (1) Khoảng cách
     for (u32 v = 0; v < g.n; ++v) {
         r.distChecked++;
