@@ -1,0 +1,14 @@
+PASS naive (4 regression cases, SSSP and A*)
+PASS frontier (4 regression cases, SSSP and A*)
+PASS delta (4 regression cases, SSSP and A*)
+PASS two multi-source algorithms
+PASS hybrid CTA owner election
+PASS Delta A* heavy edges within bucket
+PASS 12 configurations + 4 targeted regressions (logic only; no timing result)
+PASS engine protocol, metrics contract, legacy and configurable requests; no benchmark timings reported
+
+Environment: Linux GCC C++20 shim; no nvcc / NVIDIA GPU available.
+Native CUDA build, device race checks, OSM routing and performance benchmark: NOT RUN.
+Python backend source parse, notebook JSON and JavaScript syntax: PASS.
+No new benchmark timings are included.
+FastAPI request model validation: PASS.

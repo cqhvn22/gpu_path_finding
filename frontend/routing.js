@@ -240,6 +240,18 @@ function renderRoute(data, source, target, elapsed) {
   document.getElementById('cpu-time').textContent = number.format(data.cpu_ms) + ' ms';
   document.getElementById('gpu-time').textContent = number.format(data.gpu_ms) + ' ms';
   document.getElementById('speedup').textContent = data.speedup == null ? '—' : number.format(data.speedup) + '×';
+  if (data.gpu_e2e_ms != null) {
+    document.getElementById('cpu-time').title = 'CPU compute; end-to-end: ' + number.format(data.cpu_e2e_ms) + ' ms';
+    document.getElementById('gpu-time').title = 'GPU compute; end-to-end: ' + number.format(data.gpu_e2e_ms) + ' ms';
+    console.table({compute_cpu_ms: data.cpu_ms, compute_gpu_ms: data.gpu_ms,
+      e2e_cpu_ms: data.cpu_e2e_ms, e2e_gpu_ms: data.gpu_e2e_ms,
+      speedup_e2e: data.speedup_e2e, iterations: data.iterations,
+      relaxation_launches: data.launches, host_syncs: data.host_syncs,
+      edges_scanned_gpu: data.edges_scanned, edges_scanned_cpu: data.cpu_edges_scanned,
+      atomics: data.atomics, updates: data.updates, pushes: data.pushes,
+      buckets: data.buckets, delta: data.delta, source_id: data.source_id, target_id: data.target_id});
+    console.info('GPU configuration:', data.gpu_config);
+  }
   document.getElementById('http-time').textContent = number.format(elapsed) + ' ms';
   addDirections(data);
   resultPanel.hidden = false;
@@ -256,7 +268,7 @@ form.addEventListener('submit', async event => {
   clearRoute();
   submit.disabled = true;
   status.textContent = 'Đang tìm đường và đối chiếu CPU/GPU…';
-  const timeout = setTimeout(() => controller.abort('timeout'), 100000);
+  const timeout = setTimeout(() => controller.abort('timeout'), 610000);
   try {
     const source = readPoint('source');
     const target = readPoint('target');

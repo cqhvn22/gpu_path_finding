@@ -209,3 +209,7 @@ Notebook lưu các lần đo mới trong `/content/pathfinding_hpc/results/<phi�
 Mã viewer dùng [GNU AGPL v3](LICENSE). Dữ liệu OpenStreetMap thuộc [Open Database License](https://www.openstreetmap.org/copyright). Bản đồ nền sử dụng tile OpenStreetMap và giữ thông tin ghi công trên giao diện. [Chính sách sử dụng tile](https://operations.osmfoundation.org/policies/tiles/)
 
 Mã CUDA, CLI, script và kết quả T4 đi kèm được ghi nguồn tại mục kiến trúc. [Tài liệu upstream](cuda/README.md)
+
+## Bản sửa CUDA cho OSM Việt Nam (osm-cuda-audit-v1)
+
+Xem [CUDA_AUDIT_VI.md](CUDA_AUDIT_VI.md) để biết sửa race, cấu hình Thread Mapping/adaptive grid, cách đo compute/end-to-end, chạy tự kiểm tra, và benchmark OSM thực tế. Notebook trong ZIP mặc định dùng ZIP local đã sửa thay vì clone nhánh GitHub chưa cập nhật. Các số liệu lịch sử trong cuda/results không đại diện cho hiệu năng bản này.
